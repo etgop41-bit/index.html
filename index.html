@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flappy Intents</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;700&display=swap');
+        body {
+            font-family: 'Poppins', sans-serif;
+            background-color: #f0f4f8;
+            color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        .game-container {
+            position: relative;
+            width: 100%;
+            max-width: 480px;
+            height: 80vh;
+            border-radius: 1.5rem;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.2);
+            background: linear-gradient(to top, #86efac 0%, #4ade80 100%);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            border: 8px solid #4a5568;
+        }
+        
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.6);
+            z-index: 10;
+            color: white;
+            text-align: center;
+            transition: opacity 0.3s ease;
+        }
+
+        .hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .score-display {
+            position: absolute;
+            top: 1rem;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 3rem;
+            font-weight: bold;
+            color: #333;
+            text-shadow: 0 2px 4px rgba(255, 255, 255, 0.5);
+            z-index: 5;
+            transition: opacity 0.5s ease;
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin-bottom: 1rem;
+        }
+
+        p {
+            font-size: 1.25rem;
+            margin-bottom: 2rem;
+        }
+        
+        button {
+            background-color: #22c55e;
+            color: white;
+            padding: 0.75rem 2rem;
+            border-radius: 9999px;
+            font-size: 1.125rem;
+            font-weight: bold;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.2);
+            transition: transform 0.2s, box-shadow 0.2s;
+            cursor: pointer;
+        }
+
+        #mainMenu button {
+            margin-bottom: 1rem;
+        }
+
+        #gameOverScreen button {
+            margin-bottom: 1rem;
+        }
+
+        #leaderboardTable {
+            width: 90%;
+            margin-top: 1rem;
+            color: white;
+            border-collapse: collapse;
+        }
+
+        #leaderboardTable th, #leaderboardTable td {
+            padding: 0.75rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.3);
+            font-size: 0.9rem;
+            word-wrap: break-word;
+        }
+        #leaderboardTable th {
+            text-align: left;
+            font-weight: bold;
+            font-size: 1.125rem;
+        }
+    </style>
+</head>
+<body oncontextmenu="return false;">
+    <div class="game-container">
+        <div class="score-display opacity-0" id="score-display">0</div>
+        <canvas id="gameCanvas"></canvas>
+        
+        <!-- Main Menu -->
+        <div id="mainMenu" class="ui-overlay">
+            <h1 class="text-4xl font-bold">Flappy Intents</h1>
+            <button onclick="startGame()">Start Game</button>
+            <button onclick="showLeaderboard()">Leaderboard</button>
+            <button onclick="showCredits()">Creator Info</button>
+        </div>
+
+        <!-- Leaderboard Screen -->
+        <div id="leaderboardScreen" class="ui-overlay hidden">
+            <h1 class="text-4xl font-bold">Leaderboard</h1>
+            <p>Your ID: <span id="userIdDisplay">Loading...</span></p>
+            <table id="leaderboardTable">
+                <thead>
+                    <tr>
+                        <th>Rank</th>
+                        <th>User ID</th>
+                        <th>Score</th>
+                    </tr>
+                </thead>
+                <tbody id="leaderboardBody">
+                    <tr><td colspan="3">Loading...</td></tr>
+                </tbody>
+            </table>
+            <button onclick="showMenu()">Back</button>
+        </div>
+
+        <!-- Creator Info Screen -->
+        <div id="creatorScreen" class="ui-overlay hidden">
+            <h1 class="text-4xl font-bold">Creator Info</h1>
+            <p>Twitter: <a href="https://twitter.com/Ash_Anomage" target="_blank" class="underline">@Ash_Anomage</a></p>
+            <p>Discord: nbdt_</p>
+            <button onclick="showMenu()">Back</button>
+        </div>
+        
+        <!-- Game Over Screen -->
+        <div id="gameOverScreen" class="ui-overlay hidden">
+            <h1 class="text-4xl font-bold">Game Over</h1>
+            <p id="finalScore"></p>
+            <button onclick="restartGame()">Restart</button>
+            <button onclick="showMenu()">Main Menu</button>
+        </div>
+    </div>
+
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, limit } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        // --- Firebase Setup ---
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db, auth, userId;
+        const userIdDisplay = document.getElementById('userIdDisplay');
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+
+        // Authenticate user and then initialize the UI
+        async function setupApp() {
+            if (initialAuthToken) {
+                await signInWithCustomToken(auth, initialAuthToken).catch(e => console.error("Firebase custom auth error:", e));
+            } else {
+                await signInAnonymously(auth).catch(e => console.error("Firebase anonymous auth error:", e));
+            }
+            
+            onAuthStateChanged(auth, (user) => {
+                if (user) {
+                    userId = user.uid;
+                    userIdDisplay.textContent = userId;
+                    console.log("User signed in with ID:", userId);
+                } else {
+                    console.log("No user signed in.");
+                }
+            });
+            
+            resizeCanvas();
+            setGameState('menu');
+            requestAnimationFrame(animate);
+        }
+
+        async function saveScore(finalScore) {
+            if (!userId) {
+                console.error("User ID not available, cannot save score.");
+                return;
+            }
+            try {
+                const scoresCollection = collection(db, `artifacts/${appId}/public/data/scores`);
+                await addDoc(scoresCollection, {
+                    userId: userId,
+                    score: finalScore,
+                    timestamp: new Date().toISOString()
+                });
+                console.log("Score saved successfully!");
+            } catch (error) {
+                console.error("Error saving score:", error);
+            }
+        }
+
+        function fetchLeaderboard() {
+            if (!db) {
+                console.error("Firestore not initialized.");
+                return;
+            }
+            leaderboardBody.innerHTML = '<tr><td colspan="3">Loading...</td></tr>';
+            const scoresCollection = collection(db, `artifacts/${appId}/public/data/scores`);
+            const q = query(scoresCollection);
+
+            onSnapshot(q, (snapshot) => {
+                const scores = [];
+                snapshot.forEach((doc) => {
+                    scores.push(doc.data());
+                });
+                scores.sort((a, b) => b.score - a.score);
+                displayLeaderboard(scores);
+            }, (error) => {
+                console.error("Error fetching leaderboard:", error);
+                leaderboardBody.innerHTML = '<tr><td colspan="3">Error loading leaderboard.</td></tr>';
+            });
+        }
+
+        function displayLeaderboard(scores) {
+            leaderboardBody.innerHTML = '';
+            const topScores = scores.slice(0, 10);
+            if (topScores.length === 0) {
+                leaderboardBody.innerHTML = '<tr><td colspan="3">No scores yet! Be the first.</td></tr>';
+                return;
+            }
+            topScores.forEach((s, index) => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${index + 1}</td>
+                    <td>${s.userId}</td>
+                    <td>${s.score}</td>
+                `;
+                leaderboardBody.appendChild(row);
+            });
+        }
+        
+        // Main game variables
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('score-display');
+        const mainMenu = document.getElementById('mainMenu');
+        const leaderboardScreen = document.getElementById('leaderboardScreen');
+        const creatorScreen = document.getElementById('creatorScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const leaderboardBody = document.getElementById('leaderboardBody');
+        const finalScoreText = document.getElementById('finalScore');
+        
+        let gameState = 'menu';
+        let agent, pipes, intents;
+        let score;
+        let gravity = 0.33;
+        let gameSpeed = 2; 
+        const pipeGap = 200;
+        const intentSize = 15;
+        const safeZoneHeight = 15; 
+        let lastPipeTime = 0;
+        const pipeInterval = 2200;
+
+        class Agent {
+            constructor() {
+                this.x = 50;
+                this.y = canvas.height / 2; 
+                this.width = 30;
+                this.height = 40;
+                this.velocity = 0;
+            }
+            draw() {
+                ctx.fillStyle = '#9e0000';
+                ctx.fillRect(this.x, this.y + 15, this.width, this.height - 15);
+                ctx.fillStyle = '#ff1a1a';
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y + 15);
+                ctx.lineTo(this.x - 10, this.y + this.height);
+                ctx.lineTo(this.x + this.width + 10, this.y + this.height);
+                ctx.lineTo(this.x + this.width, this.y + 15);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = '#800000';
+                ctx.beginPath();
+                ctx.moveTo(this.x + this.width / 2, this.y);
+                ctx.lineTo(this.x - 5, this.y + 15);
+                ctx.lineTo(this.x + this.width + 5, this.y + 15);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = '#333';
+                ctx.fillRect(this.x - 5, this.y + 30, this.width + 10, 5);
+                ctx.fillStyle = '#00ff00';
+                ctx.shadowColor = '#00ff00';
+                ctx.shadowBlur = 5;
+                ctx.beginPath();
+                ctx.arc(this.x + this.width / 4, this.y + 20, 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(this.x + this.width * 0.75, this.y + 20, 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+            update() {
+                this.velocity += gravity;
+                this.y += this.velocity;
+            }
+            flap() {
+                this.velocity = -6.5; 
+            }
+        }
+        class Pipe {
+            constructor(x, height, type) {
+                this.x = x;
+                this.width = 60;
+                this.height = height;
+                this.passed = false;
+                this.type = type;
+            }
+            draw() {
+                const gradient = ctx.createLinearGradient(this.x, 0, this.x + this.width, 0);
+                gradient.addColorStop(0, '#16a34a');
+                gradient.addColorStop(0.5, '#4ade80');
+                gradient.addColorStop(1, '#16a34a');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                if (this.type === 'top') {
+                    ctx.rect(this.x, 0, this.width, this.height);
+                } else {
+                    ctx.rect(this.x, canvas.height - this.height, this.width, this.height);
+                }
+                ctx.fill();
+                ctx.closePath();
+            }
+            update() {
+                this.x -= gameSpeed;
+            }
+        }
+        class Intent {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.size = 20; 
+                this.collected = false;
+            }
+            draw() {
+                if (!this.collected) {
+                    ctx.save();
+                    ctx.translate(this.x, this.y);
+                    const goldGradient = ctx.createRadialGradient(0, 0, 0, 0, 0, this.size);
+                    goldGradient.addColorStop(0, '#ffd700');
+                    goldGradient.addColorStop(0.9, '#ccac00');
+                    goldGradient.addColorStop(1, '#998100');
+                    ctx.fillStyle = goldGradient;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.size, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.size, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.size * 0.8, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#000';
+                    ctx.font = 'bold 12px Poppins';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('INTENT', 0, 0);
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                    ctx.beginPath();
+                    ctx.moveTo(this.size * 0.7, -this.size * 0.7);
+                    ctx.lineTo(this.size * 0.8, -this.size * 0.5);
+                    ctx.lineTo(this.size * 0.6, -this.size * 0.6);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.restore();
+                }
+            }
+            update() {
+                this.x -= gameSpeed;
+            }
+        }
+
+        function setGameState(newState) {
+            gameState = newState;
+            mainMenu.classList.add('hidden');
+            leaderboardScreen.classList.add('hidden');
+            creatorScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            scoreDisplay.classList.add('opacity-0');
+
+            if (newState === 'menu') {
+                mainMenu.classList.remove('hidden');
+            } else if (newState === 'playing') {
+                scoreDisplay.classList.remove('opacity-0');
+            } else if (newState === 'gameOver') {
+                gameOverScreen.classList.remove('hidden');
+                finalScoreText.textContent = `You collected ${score} intents!`;
+            } else if (newState === 'leaderboard') {
+                leaderboardScreen.classList.remove('hidden');
+                fetchLeaderboard();
+            } else if (newState === 'credits') {
+                creatorScreen.classList.remove('hidden');
+            }
+        }
+
+        window.startGame = () => {
+            initGame();
+            setGameState('playing');
+        };
+
+        window.showLeaderboard = () => {
+            setGameState('leaderboard');
+        };
+
+        window.showCredits = () => {
+            setGameState('credits');
+        };
+
+        window.showMenu = () => {
+            initGame();
+            setGameState('menu');
+        };
+
+        window.restartGame = () => {
+            initGame();
+            setGameState('playing');
+        };
+
+        function initGame() {
+            agent = new Agent();
+            pipes = [];
+            intents = [];
+            score = 0;
+            scoreDisplay.textContent = score;
+        }
+
+        function generatePipes() {
+            const minHeight = 50;
+            const maxHeight = canvas.height - pipeGap - minHeight;
+            const topHeight = Math.random() * (maxHeight - minHeight) + minHeight;
+            const pipeX = canvas.width;
+            pipes.push(new Pipe(pipeX, topHeight, 'top'));
+            pipes.push(new Pipe(pipeX, canvas.height - topHeight - pipeGap, 'bottom'));
+            const intentY = topHeight + pipeGap / 2;
+            intents.push(new Intent(pipeX + pipes[0].width / 2, intentY));
+        }
+
+        function checkCollisions() {
+            if (agent.y + agent.height > canvas.height || agent.y < 0) {
+                endGame();
+                return;
+            }
+            for (let i = 0; i < pipes.length; i++) {
+                const p = pipes[i];
+                const isHorizontalCollision = agent.x + agent.width > p.x && agent.x < p.x + p.width;
+                if (isHorizontalCollision) {
+                    if (p.type === 'top' && agent.y < p.height - safeZoneHeight) {
+                        endGame();
+                        return;
+                    }
+                    if (p.type === 'bottom' && agent.y + agent.height > canvas.height - (p.height - safeZoneHeight)) {
+                        endGame();
+                        return;
+                    }
+                }
+            }
+            for (let i = 0; i < intents.length; i++) {
+                const intent = intents[i];
+                if (!intent.collected) {
+                    const dx = agent.x + agent.width / 2 - intent.x;
+                    const dy = agent.y + agent.height / 2 - intent.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    if (distance < agent.width / 2 + intent.size) {
+                        intent.collected = true;
+                        score++;
+                        scoreDisplay.textContent = score;
+                    }
+                }
+            }
+        }
+
+        function drawBackground() {
+            ctx.fillStyle = '#70c5ce';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            const groundHeight = 80;
+            const grassHeight = 15;
+            const stripeHeight = 5;
+            ctx.fillStyle = '#83e655';
+            ctx.fillRect(0, canvas.height - groundHeight, canvas.width, grassHeight);
+            ctx.fillStyle = '#218d2d';
+            ctx.fillRect(0, canvas.height - groundHeight + grassHeight, canvas.width, stripeHeight);
+            ctx.fillStyle = '#ded895';
+            ctx.fillRect(0, canvas.height - groundHeight + grassHeight + stripeHeight, canvas.width, groundHeight - grassHeight - stripeHeight);
+            const skylineY = canvas.height - groundHeight - 20;
+            const buildingWidth = 20;
+            const buildingGap = 10;
+            ctx.fillStyle = '#c5e5e3';
+            for (let i = 0; i < canvas.width; i += buildingWidth + buildingGap) {
+                const height = Math.random() * 40 + 30;
+                ctx.fillRect(i, skylineY - height, buildingWidth, height);
+            }
+        }
+
+        function draw() {
+            drawBackground();
+            if (agent) agent.draw();
+            pipes.forEach(p => p.draw());
+            intents.forEach(i => i.draw());
+        }
+
+        function animate(timestamp) {
+            if (gameState === 'playing') {
+                if (timestamp - lastPipeTime > pipeInterval) {
+                    generatePipes();
+                    lastPipeTime = timestamp;
+                }
+                agent.update();
+                pipes = pipes.filter(p => p.x + p.width > 0);
+                intents = intents.filter(i => i.x + i.size > 0);
+                pipes.forEach(p => p.update());
+                intents.forEach(i => i.update());
+                checkCollisions();
+            }
+            draw();
+            requestAnimationFrame(animate);
+        }
+
+        function handleFlap() {
+            if (gameState === 'playing') {
+                agent.flap();
+            }
+        }
+
+        function endGame() {
+            setGameState('gameOver');
+            saveScore(score);
+        }
+
+        function resizeCanvas() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+            if (agent) {
+                agent.y = canvas.height / 2;
+            }
+        }
+
+        window.addEventListener('load', async () => {
+            await setupApp();
+        });
+        window.addEventListener('resize', resizeCanvas);
+        document.addEventListener('mousedown', (e) => {
+            if (gameState === 'playing') {
+                e.preventDefault();
+                handleFlap();
+            }
+        });
+        document.addEventListener('touchstart', (e) => {
+            if (gameState === 'playing') {
+                e.preventDefault();
+                handleFlap();
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && gameState === 'playing') {
+                e.preventDefault();
+                handleFlap();
+            }
+        });
+    </script>
+</body>
+</html>
+
